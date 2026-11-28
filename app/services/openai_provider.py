@@ -1,20 +1,18 @@
 ﻿from openai import AsyncOpenAI
 
-from app.core.config import settings
-
 
 class OpenAIProvider:
-
-    def __init__(self):
+    def __init__(self, api_key: str, model: str):
+        self.model = model
         self.client = AsyncOpenAI(
-            api_key=settings.openai_api_key,
+            api_key=api_key,
             timeout=30.0,
             max_retries=2,
         )
 
     async def generate_response(self, message: str) -> str:
         response = await self.client.responses.create(
-            model=settings.openai_model,
+            model=self.model,
             instructions=(
                 "You are a helpful customer support assistant. "
                 "Be clear, professional and honest. "
