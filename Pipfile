@@ -9,11 +9,14 @@ uvicorn = {extras = ["standard"], version = "*"}
 openai = "*"
 python-dotenv = "*"
 pydantic-settings = "*"
+psycopg = {extras = ["binary"], version = "*"}
+sqlalchemy = {extras = ["asyncio"], version = "*"}
 
 [dev-packages]
 pytest = "*"
 httpx = "*"
 pytest-asyncio = "*"
+alembic = "*"
 
 [requires]
 python_version = "3.11"
