@@ -1,26 +1,116 @@
-from fastapi import APIRouter, HTTPException, Request
+
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Conversation, Message
+from app.db.session import get_db
+
 
 router = APIRouter()
 
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    conversation_id: UUID | None = None
 
 
 class ChatResponse(BaseModel):
+    conversation_id: UUID
     answer: str
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: Request, payload: ChatRequest):
+async def chat(
+    request: Request,
+    payload: ChatRequest,
+    db: AsyncSession = Depends(get_db),
+):
     ai_service = request.app.state.ai_service
 
+    # Find an existing conversation or create a new one.
+    if payload.conversation_id:
+        result = await db.execute(
+            select(Conversation).where(
+                Conversation.id == payload.conversation_id
+            )
+        )
+        conversation = result.scalar_one_or_none()
+
+        if conversation is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Conversation not found.",
+            )
+    else:
+        conversation = Conversation()
+        db.add(conversation)
+
+        try:
+            await db.flush()
+        except Exception as exc:
+            await db.rollback()
+            raise HTTPException(
+                status_code=500,
+                detail="Could not create the conversation.",
+            ) from exc
+
+    # Persist the customer's message before calling the AI provider.
+    user_message = Message(
+        conversation_id=conversation.id,
+        role="user",
+        content=payload.message,
+    )
+
+    conversation.updated_at = datetime.now(timezone.utc)
+    db.add(user_message)
+
+    try:
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save the customer message.",
+        ) from exc
+
+    # Generate the assistant's response.
     try:
         answer = await ai_service.generate_response(payload.message)
-        return ChatResponse(answer=answer)
-
-    except Exception:
+    except Exception as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=502,
-            detail="The AI provider could not process your request.",
-        )
+            detail={
+                "message": "The AI provider could not process your request.",
+                "conversation_id": str(conversation.id),
+            },
+        ) from exc
+
+    # Persist the assistant's response.
+    assistant_message = Message(
+        conversation_id=conversation.id,
+        role="assistant",
+        content=answer,
+    )
+
+    conversation.updated_at = datetime.now(timezone.utc)
+    db.add(assistant_message)
+
+    try:
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="The response was generated but could not be saved.",
+        ) from exc
+
+    return ChatResponse(
+        conversation_id=conversation.id,
+        answer=answer,
+    )

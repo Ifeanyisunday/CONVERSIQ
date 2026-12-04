@@ -1,9 +1,11 @@
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from app.api.routes import router as api_router
 from app.core.config import settings
+from app.db.session import engine
 from app.services.ai_service import AIService
 from app.services.provider_factory import create_provider
 
@@ -16,7 +18,10 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        await app.state.ai_service.close()
+        try:
+            await app.state.ai_service.close()
+        finally:
+            await engine.dispose()
 
 
 app = FastAPI(lifespan=lifespan)
