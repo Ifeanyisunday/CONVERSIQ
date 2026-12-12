@@ -7,8 +7,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.models import Conversation, Message
 from app.db.session import get_db
+from app.services.context_manager import ContextWindowExceeded
 
 
 router = APIRouter()
@@ -31,6 +33,7 @@ async def chat(
     db: AsyncSession = Depends(get_db),
 ):
     ai_service = request.app.state.ai_service
+    context_manager = request.app.state.context_manager
 
     # Find an existing conversation or create a new one.
     if payload.conversation_id:
@@ -78,9 +81,55 @@ async def chat(
             detail="Could not save the customer message.",
         ) from exc
 
+    # Retrieve recent messages from PostgreSQL.
+    try:
+        result = await db.execute(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation.id
+            )
+            .order_by(
+                Message.created_at.desc(),
+                Message.id.desc(),
+            )
+            .limit(settings.context_max_history_messages)
+        )
+
+        history_records = list(result.scalars().all())
+
+        # Database query is newest first; AI needs chronological order.
+        history_records.reverse()
+
+        conversation_history = [
+            {
+                "role": message.role,
+                "content": message.content,
+            }
+            for message in history_records
+        ]
+
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not retrieve conversation history.",
+        ) from exc
+
+    # Select messages that fit within the context budget.
+    try:
+        messages = context_manager.select_messages(
+            conversation_history
+        )
+    except ContextWindowExceeded as exc:
+        raise HTTPException(
+            status_code=413,
+            detail=str(exc),
+        ) from exc
+
     # Generate the assistant's response.
     try:
-        answer = await ai_service.generate_response(payload.message)
+        answer = await ai_service.generate_response(messages)
+
     except Exception as exc:
         await db.rollback()
         raise HTTPException(

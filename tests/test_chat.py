@@ -10,11 +10,17 @@ from app.main import app
 
 
 class FakeResult:
-    def __init__(self, conversation):
-        self.conversation = conversation
+    def __init__(self, records):
+        self.records = records
 
     def scalar_one_or_none(self):
-        return self.conversation
+        return self.records[0] if self.records else None
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self.records
 
 
 class FakeDatabase:
@@ -33,12 +39,51 @@ class FakeDatabase:
         pass
 
     async def execute(self, statement):
+        entity = statement.column_descriptions[0]["entity"]
         parameters = statement.compile().params
-        conversation_id = next(iter(parameters.values()))
 
-        conversation = self.conversations.get(conversation_id)
+        if entity is Conversation:
+            conversation_id = next(iter(parameters.values()))
 
-        return FakeResult(conversation)
+            conversation = self.conversations.get(conversation_id)
+
+            return FakeResult(
+                [conversation] if conversation else []
+            )
+
+        if entity is Message:
+            conversation_id = next(
+                value
+                for key, value in parameters.items()
+                if "conversation_id" in key
+            )
+
+            limit = next(
+                (
+                    value
+                    for key, value in parameters.items()
+                    if "param" in key
+                ),
+                20,
+            )
+
+            matching_messages = [
+                message
+                for message in self.messages
+                if message.conversation_id == conversation_id
+            ]
+
+            # Simulate descending chronological order.
+            matching_messages = list(reversed(matching_messages))
+
+            # Return only the latest messages.
+            matching_messages = matching_messages[:limit]
+
+            return FakeResult(matching_messages)
+
+        raise NotImplementedError(
+            f"Unsupported query entity: {entity}"
+        )
 
     async def commit(self):
         for instance in self.pending:
@@ -103,6 +148,9 @@ def test_chat_endpoint_creates_conversation(client_and_db):
     assert db.messages[1].role == "assistant"
     assert db.messages[1].content == data["answer"]
 
+    # The AI should receive the first user message.
+    assert "received 1 messages" in data["answer"]
+
 
 def test_chat_endpoint_continues_existing_conversation(client_and_db):
     client, db = client_and_db
@@ -135,6 +183,17 @@ def test_chat_endpoint_continues_existing_conversation(client_and_db):
 
     # Two customer messages and two assistant responses.
     assert len(db.messages) == 4
+
+    # The AI should receive the previous exchange and new message.
+    assert "received 3 messages" in second_data["answer"]
+
+    # Verify that all four messages were stored in order.
+    assert [message.role for message in db.messages] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
 
 
 def test_chat_endpoint_rejects_unknown_conversation(client_and_db):

@@ -11,6 +11,7 @@ python-dotenv = "*"
 pydantic-settings = "*"
 psycopg = {extras = ["binary"], version = "*"}
 sqlalchemy = {extras = ["asyncio"], version = "*"}
+tiktoken = "*"
 
 [dev-packages]
 pytest = "*"

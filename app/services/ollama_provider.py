@@ -1,4 +1,7 @@
+
 from openai import AsyncOpenAI
+
+from app.services.ai_provider import ChatMessage
 
 
 class OllamaProvider:
@@ -11,7 +14,10 @@ class OllamaProvider:
             max_retries=0,
         )
 
-    async def generate_response(self, message: str) -> str:
+    async def generate_response(
+        self,
+        messages: list[ChatMessage],
+    ) -> str:
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=[
@@ -20,10 +26,14 @@ class OllamaProvider:
                     "content": (
                         "You are a helpful customer support assistant. "
                         "Be clear, professional and honest. "
-                        "Never invent company policies."
+                        "Never invent company policies. "
+                        "Use the conversation history to understand "
+                        "the customer's situation and previous messages. "
+                        "If you lack sufficient information, "
+                        "explain that you cannot verify the answer."
                     ),
                 },
-                {"role": "user", "content": message},
+                *messages,
             ],
         )
 
