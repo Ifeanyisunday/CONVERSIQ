@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     context_max_history_messages: int = 100
     context_tokenizer_model: str | None = None
 
+    # Authentication
+    jwt_secret_key: str
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

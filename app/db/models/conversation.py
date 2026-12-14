@@ -3,7 +3,13 @@ import uuid
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Uuid, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    String,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -16,6 +22,13 @@ class Conversation(Base):
         Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+    )
+
+    business_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
 
     customer_id: Mapped[str | None] = mapped_column(
@@ -47,6 +60,10 @@ class Conversation(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+    business: Mapped["Business | None"] = relationship(
+        back_populates="conversations",
     )
 
     messages: Mapped[list["Message"]] = relationship(
